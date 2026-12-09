@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { SkillsReportDownloads } from "@/components/reports/SkillsReportDownloads";
 import { useEffect, useMemo, useState } from "react";
 import { AccessDenied } from "@/components/AccessDenied";
 import { useAuth } from "@/lib/auth";
@@ -33,7 +34,9 @@ function Review({ mode, subjects }: { mode: "school" | "subject"; subjects: stri
   const [selection, setSelection] = useState<{ label: string; ids: string[] } | null>(null);
   const [generated, setGenerated] = useState("");
   useEffect(() => {
-    setSubject(new URLSearchParams(window.location.search).get("subject") ?? "");
+    const params = new URLSearchParams(window.location.search);
+    setSubject(params.get("subject") ?? "");
+    if (params.get("report") === "complete") setView("Complete report");
     setGenerated(new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "Europe/London" }).format(new Date()));
   }, []);
   const subject = subjects.includes(selectedSubject) ? selectedSubject : mode === "subject" ? subjects[0] ?? "" : "";
@@ -61,7 +64,7 @@ function Review({ mode, subjects }: { mode: "school" | "subject"; subjects: stri
   return <section className="provision-report space-y-6">
     <header className="flex flex-wrap items-start justify-between gap-4">
       <div><p className="text-sm text-gray-600">{currentSchool.name}</p><h1 className="mt-1 text-2xl font-bold">{mode === "school" ? "Leadership Review" : "Department Review"}</h1><p className="mt-2 text-sm text-gray-600">{scope} · Generated {generated}</p></div>
-      <div className="flex flex-wrap gap-2 print:hidden"><button className="btn btn-secondary focus-ring" onClick={() => window.print()}>Print / PDF</button><button className="btn btn-secondary focus-ring" onClick={() => download("summary")}>Download summary</button><Link className="btn btn-muted" href="/reports/cynefin">Cynefin Plan</Link></div>
+      <div className="flex flex-wrap gap-2 print:hidden"><button className="btn btn-primary focus-ring" onClick={() => setView("Complete report")}>Full skills & themes report</button><button className="btn btn-secondary focus-ring" onClick={() => window.print()}>Print / PDF</button><button className="btn btn-secondary focus-ring" onClick={() => download("summary")}>Download summary</button><Link className="btn btn-muted" href="/reports/cynefin">Cynefin Plan</Link></div>
     </header>
     <p className="border-l-4 border-gray-300 pl-3 text-sm text-gray-600">Recorded plans show intended provision, not delivery or pupil attainment. Unmapped elements are review questions; each department is not expected to cover every element. Records currently have no academic-year field.</p>
     {missingFrameworks.length > 0 && <p role="status" className="border-l-4 border-amber-500 pl-3 text-sm">Framework definitions unavailable: {missingFrameworks.join(", ")}. Their coverage cannot be calculated.</p>}
@@ -76,7 +79,8 @@ function Review({ mode, subjects }: { mode: "school" | "subject"; subjects: stri
       <Metric label="Skill elements represented" value={report.coverage.length ? `${report.coverage.length - report.unmapped.length} / ${report.coverage.length}` : "Unavailable"} />
       <Metric label="Latest plan update" value={report.lastUpdated} />
     </div>
-    <nav className="flex flex-wrap gap-1 border-b border-gray-200 print:hidden" aria-label="Review views">{["Overview", "Skills coverage", "Themes", "Activities"].map((name) => <button key={name} type="button" aria-pressed={view === name} className={`focus-ring border-b-2 px-4 py-3 text-sm font-bold ${view === name ? "border-[#741b47] text-[#741b47]" : "border-transparent text-gray-600"}`} onClick={() => setView(name)}>{name}</button>)}</nav>
+    <nav className="flex flex-wrap gap-1 border-b border-gray-200 print:hidden" aria-label="Review views">{["Overview", "Skills coverage", "Themes", "Activities", "Complete report"].map((name) => <button key={name} type="button" aria-pressed={view === name} className={`focus-ring border-b-2 px-4 py-3 text-sm font-bold ${view === name ? "border-[#741b47] text-[#741b47]" : "border-transparent text-gray-600"}`} onClick={() => setView(name)}>{name}</button>)}</nav>
+    {view === "Complete report" && <SkillsReportDownloads input={{ schoolName: currentSchool.name, schoolId: data.schoolId, mappings: availableMappings, subjects, frameworks: data.frameworkLibrary, themes: data.crossCuttingThemes, yearGroups: yearOptions, terms: termOptions, filters }} />}
     {view === "Overview" && <>
       <section><h2 className="text-lg font-bold">Review priorities</h2><table className="review-table mt-3"><thead><tr><th>Evidence in this scope</th><th>Discussion / next action</th></tr></thead><tbody>
         <tr><td>{report.noEvidence.length} subjects without recorded plans{report.noEvidence.length > 0 && <p className="mt-1 text-sm text-gray-600">{report.noEvidence.map((row) => row.subject).join(", ")}</p>}</td><td>Confirm which subjects teach this cohort and term, then check whether their plans have been entered.</td></tr>

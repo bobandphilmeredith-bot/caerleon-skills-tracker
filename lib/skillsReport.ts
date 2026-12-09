@@ -1,5 +1,5 @@
 import { buildProvisionReport, progressionLabel, type ProvisionFilters } from "@/lib/provision";
-import { compareTerms, compareYear, formatMappingDescription, formatMappingTitle, reportFrameworks, unique } from "@/lib/reporting";
+import { compareTerms, compareYear, formatMappingDescription, formatMappingTitle, reportFrameworks, unique, normaliseYear, normalisePlanningTerm } from "@/lib/reporting";
 import { frameworkMatches } from "@/lib/mappingFrameworks";
 import type { CrossCuttingTheme, FrameworkDefinition, MappingEntry } from "@/lib/types";
 
@@ -13,11 +13,12 @@ export const displayPercent = (value: number | null) => value === null ? "N/A" :
 const canonical = (name: string) => reportFrameworks.find((f) => frameworkMatches(name, f));
 
 export function buildSkillsReport(input: SkillsReportInput) {
+  const filters = { ...input.filters, year: normaliseYear(input.filters.year), term: normalisePlanningTerm(input.filters.term) };
   // Explicit school IDs are checked again at the export boundary. Legacy rows use the already scoped provider.
   const mappings = input.mappings.filter((m) => !m.schoolId || m.schoolId === input.schoolId);
   const frameworks = input.frameworks.filter((f) => canonical(f.shortName || f.name));
   const provision = buildProvisionReport(mappings, input.subjects, frameworks,
-    input.themes.map((t) => ({ ...t, active: true, elements: t.elements?.map((e) => ({ ...e, active: true })) })), input.filters);
+    input.themes.map((t) => ({ ...t, active: true, elements: t.elements?.map((e) => ({ ...e, active: true })) })), filters);
   const sorted = [...provision.entries].sort((a, b) => a.mapping.subject.localeCompare(b.mapping.subject) || compareYear(a.mapping.year, b.mapping.year) || compareTerms(a.mapping.term, b.mapping.term) || a.mapping.id.localeCompare(b.mapping.id));
   const evidence = sorted.map((entry, i) => ({
     evidenceId: `E${String(i + 1).padStart(5, "0")}`, mappingId: entry.mapping.id,
@@ -80,8 +81,8 @@ export function buildSkillsReport(input: SkillsReportInput) {
         gapElements: t.elements.filter((el) => el.active && !el.evidenceIds.some((id) => ids.has(id))).map((el) => el.name) })),
       evidenceIds: entries.map((e) => e.evidenceId) };
   });
-  const years = input.filters.year ? [input.filters.year] : unique([...input.yearGroups, ...evidence.map((e) => e.year)]).sort(compareYear);
-  const terms = input.filters.term ? [input.filters.term] : unique([...input.terms, ...evidence.map((e) => e.term)]).sort(compareTerms);
+  const years = filters.year ? [filters.year] : unique([...input.yearGroups.map(normaliseYear), ...evidence.map((e) => e.year)]).sort(compareYear);
+  const terms = filters.term ? [filters.term] : unique([...input.terms.map(normalisePlanningTerm), ...evidence.map((e) => e.term)]).sort(compareTerms);
   const timing = departments.flatMap((d) => years.flatMap((year) => terms.map((term) => {
     const entries = evidence.filter((e) => e.department === d.department && e.year === year && e.term === term);
     return { department: d.department, year, term, activities: entries.length,
@@ -92,7 +93,7 @@ export function buildSkillsReport(input: SkillsReportInput) {
     framework, step, evidenceIds: evidence.filter((e) => e.skills.some((s) => s.framework === framework && progressionLabel(s) === step)).map((e) => e.evidenceId)
   })));
   const quality = {
-    duplicateMappingIds: mappings.length - new Set(mappings.map((m) => m.id)).size,
+    duplicateMappingIds: mappings.filter((m) => evidenceByMapping.has(m.id)).length - evidence.length,
     missingDescriptions: evidence.filter((e) => !e.description.trim()).map((e) => e.evidenceId),
     missingTiming: provision.missingTiming.map((e) => evidenceByMapping.get(e.mapping.id)!),
     noSkillsOrThemes: evidence.filter((e) => !e.skills.length && !e.themes.length).map((e) => e.evidenceId),
@@ -101,7 +102,7 @@ export function buildSkillsReport(input: SkillsReportInput) {
   };
   return {
     schemaVersion: "1.0", schoolName: input.schoolName, schoolId: input.schoolId, generatedAt: input.generatedAt ?? new Date().toISOString(),
-    scope: { department: input.filters.subject || "Whole school", year: input.filters.year || "All year groups", term: input.filters.term || "All terms", academicYear: "Not recorded in source data" },
+    scope: { department: filters.subject || "Whole school", year: filters.year || "All year groups", term: filters.term || "All terms", academicYear: "Not recorded in source data" },
     latestPlanUpdate: provision.lastUpdated, activityCount: evidence.length, totalLinks,
     frameworkSummary, strands, elements, themeSummary, departments, timing, progression, quality, evidence,
     methodology: [

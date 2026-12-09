@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { areaThemes, themeForFramework } from "@/lib/theme";
@@ -9,6 +9,18 @@ import { useCurrentSchool } from "@/lib/currentSchool";
 import { roleBadgeClass, roleLabels, type UserRole, useAuth } from "@/lib/auth";
 
 const navGroups = [
+  {
+    title: "Setup / Admin",
+    icon: "SA",
+    items: [
+      { href: "/admin", label: "Admin Setup", icon: "Ad", theme: areaThemes.overview, roles: ["platform_admin", "school_admin"] as UserRole[] },
+      { href: "/admin/estyn", label: "Estyn Department Summaries", icon: "Es", theme: areaThemes.overview, roles: ["platform_admin", "school_admin"] as UserRole[] },
+      { href: "/admin/import-curriculum", label: "Import Curriculum", icon: "IC", theme: areaThemes.overview, roles: ["platform_admin", "school_admin"] as UserRole[] },
+      { href: "/user-management", label: "User Management", icon: "UM", theme: areaThemes.overview, roles: ["platform_admin", "school_admin"] as UserRole[] },
+      { href: "/platform-admin", label: "Platform Admin", icon: "PA", theme: areaThemes.overview, roles: ["platform_admin"] as UserRole[] },
+      { href: "/login", label: "Sign In", icon: "In", theme: areaThemes.overview, guestOnly: true }
+    ]
+  },
   {
     title: "Dashboards",
     icon: "DB",
@@ -48,18 +60,6 @@ const navGroups = [
       { href: "/reports/dcf", label: "DCF Management Report", icon: "DC", theme: themeForFramework("Digital Competence Framework"), roles: ["platform_admin", "school_admin"] as UserRole[] },
       { href: "/recent-mapping", label: "Recent Updates", icon: "RU", theme: areaThemes.overview, roles: ["platform_admin", "school_admin"] as UserRole[] },
       { href: "/review-summary", label: "Review Summary", icon: "RS", theme: areaThemes.overview, roles: ["platform_admin", "school_admin"] as UserRole[] }
-    ]
-  },
-  {
-    title: "Setup / Admin",
-    icon: "SA",
-    items: [
-      { href: "/admin", label: "Admin Setup", icon: "Ad", theme: areaThemes.overview, roles: ["platform_admin", "school_admin"] as UserRole[] },
-      { href: "/admin/estyn", label: "Estyn Department Summaries", icon: "Es", theme: areaThemes.overview, roles: ["platform_admin", "school_admin"] as UserRole[] },
-      { href: "/admin/import-curriculum", label: "Import Curriculum", icon: "IC", theme: areaThemes.overview, roles: ["platform_admin", "school_admin"] as UserRole[] },
-      { href: "/user-management", label: "User Management", icon: "UM", theme: areaThemes.overview, roles: ["platform_admin", "school_admin"] as UserRole[] },
-      { href: "/platform-admin", label: "Platform Admin", icon: "PA", theme: areaThemes.overview, roles: ["platform_admin"] as UserRole[] },
-      { href: "/login", label: "Sign In", icon: "In", theme: areaThemes.overview, guestOnly: true }
     ]
   }
 ];
@@ -274,7 +274,20 @@ function formatBuildTimestamp(value: string) {
 type NavGroup = (typeof navGroups)[number] & { items: NavItem[] };
 
 function FlyoutGroup({ group, pathname, openGroup, setOpenGroup, flyoutTop, setFlyoutTop, brandPrimary, brandSecondary }: { group: NavGroup; pathname: string; openGroup: string | null; setOpenGroup: (title: string | null) => void; flyoutTop: number; setFlyoutTop: (top: number) => void; brandPrimary: string; brandSecondary: string }) {
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [menuTop, setMenuTop] = useState(flyoutTop);
   const isOpen = openGroup === group.title;
+
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    const positionMenu = () => {
+      const height = menuRef.current?.getBoundingClientRect().height ?? 0;
+      setMenuTop(Math.max(12, Math.min(flyoutTop, window.innerHeight - height - 12)));
+    };
+    positionMenu();
+    window.addEventListener("resize", positionMenu);
+    return () => window.removeEventListener("resize", positionMenu);
+  }, [isOpen, flyoutTop]);
   const active = group.items.some((item) => isActivePath(item.href, pathname));
   const menuId = `sidebar-menu-${group.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
   const openFromTrigger = (element: HTMLElement) => {
@@ -320,9 +333,10 @@ function FlyoutGroup({ group, pathname, openGroup, setOpenGroup, flyoutTop, setF
       </button>
 
       <div
+        ref={menuRef}
         id={menuId}
-        className={`z-50 mt-2 min-w-64 rounded-lg border bg-white p-2 text-gray-900 shadow-xl lg:fixed lg:left-[calc(280px+0.75rem)] lg:mt-0 ${isOpen ? "block" : "hidden"}`}
-        style={{ borderColor: "color-mix(in srgb, var(--school-primary) 18%, white)", top: flyoutTop }}
+        className={`z-50 mt-2 max-h-[calc(100dvh-24px)] overflow-y-auto overscroll-contain min-w-64 rounded-lg border bg-white p-2 text-gray-900 shadow-xl lg:fixed lg:left-[calc(280px+0.75rem)] lg:mt-0 ${isOpen ? "block" : "hidden"}`}
+        style={{ borderColor: "color-mix(in srgb, var(--school-primary) 18%, white)", top: menuTop }}
         role="menu"
         data-sidebar-menu-region
         onMouseEnter={() => setOpenGroup(group.title)}

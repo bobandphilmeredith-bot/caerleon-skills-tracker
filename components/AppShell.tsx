@@ -79,7 +79,7 @@ export function AppShell({ children, buildTimestamp }: { children: React.ReactNo
   const router = useRouter();
   const { settings } = useSchoolSettings();
   const { dataLoading, dataError, refreshData } = useCurrentSchool();
-  const { currentUser, realUser, isDemoMode, users, loginAs, logout, canPreviewRoles, previewRole, isRolePreview, setPreviewRole, clearRolePreview, authLoading } = useAuth();
+  const { currentUser, realUser, isDemoMode, users, loginAs, logout, canPreviewRoles, previewRole, isRolePreview, setPreviewRole, clearRolePreview, authLoading, mustChangePassword } = useAuth();
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [flyoutTop, setFlyoutTop] = useState(0);
   const shortSchoolName = settings.branding.schoolName.replace(" Comprehensive School", "");
@@ -109,12 +109,16 @@ export function AppShell({ children, buildTimestamp }: { children: React.ReactNo
   const publicPage = isPublicPage(pathname);
 
   useEffect(() => {
+    if (!isDemoMode && !authLoading && mustChangePassword && !publicPage) {
+      router.replace("/change-password");
+      return;
+    }
     if (isDemoMode || authLoading || currentUser || publicPage) return;
     const loginUrl = new URL("/login", window.location.origin);
     loginUrl.searchParams.set("next", `${window.location.pathname}${window.location.search}`);
     loginUrl.searchParams.set("session", "expired");
     router.replace(loginUrl.pathname + loginUrl.search);
-  }, [authLoading, currentUser, isDemoMode, publicPage, router]);
+  }, [authLoading, currentUser, isDemoMode, publicPage, router, mustChangePassword, pathname]);
 
   return (
     <div className="min-h-screen bg-white lg:grid lg:grid-cols-[280px_1fr]">
@@ -249,7 +253,7 @@ function SessionGate({ title, message, showAction = false }: { title: string; me
 }
 
 function isPublicPage(pathname: string) {
-  return pathname === "/login" || pathname.startsWith("/auth/callback") || pathname === "/reset-password";
+  return pathname === "/login" || pathname.startsWith("/auth/callback") || pathname === "/reset-password" || pathname === "/change-password";
 }
 
 function canShowItem(item: NavItem, currentUser: ReturnType<typeof useAuth>["currentUser"]) {

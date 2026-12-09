@@ -144,6 +144,10 @@ export async function getActorProfile(admin: SupabaseClient, token: string, targ
     };
   }
 
+  if (userData.user.app_metadata?.must_change_password === true) {
+    return { error: "Choose your own password before continuing.", debug: { ...emptyDebug, reason: "Password change required." } };
+  }
+
   const userClient = getSupabaseUserClient(token);
   if (!userClient) {
     return {
@@ -238,6 +242,9 @@ export async function upsertStaffUser(admin: SupabaseClient, actor: StaffProfile
 
   if (existingAuthUser.user) {
     const existingProfile = await getStaffProfileById(admin, existingAuthUser.user.id);
+    if (actor.role !== "platform_admin" && (!existingProfile || existingProfile.school_id !== actor.school_id)) {
+      return { success: false, message: "School admins can only manage their own school." };
+    }
     if (existingProfile?.role === "platform_admin" && actor.role !== "platform_admin") {
       return { success: false, message: "Only a platform admin can manage a platform admin account." };
     }
@@ -310,7 +317,7 @@ export async function updateStaffUser(admin: SupabaseClient, actor: StaffProfile
 
   const { error: authError } = await admin.auth.admin.updateUserById(userId, {
     email: nextInput.email,
-    ...(nextInput.password ? { password: nextInput.password } : {}),
+    ...(nextInput.password ? { password: nextInput.password, app_metadata: { must_change_password: true } } : {}),
     email_confirm: true,
     user_metadata: {
       display_name: nextInput.display_name
@@ -420,6 +427,7 @@ async function createAuthUser(admin: SupabaseClient, input: StaffUserInput) {
   const { data, error } = await admin.auth.admin.createUser({
     email: input.email,
     password: input.password,
+    app_metadata: { must_change_password: true },
     email_confirm: true,
     user_metadata: {
       display_name: input.display_name
@@ -431,7 +439,7 @@ async function createAuthUser(admin: SupabaseClient, input: StaffUserInput) {
 async function updateAuthUser(admin: SupabaseClient, userId: string, input: StaffUserInput) {
   const { data, error } = await admin.auth.admin.updateUserById(userId, {
     email: input.email,
-    ...(input.password ? { password: input.password } : {}),
+    ...(input.password ? { password: input.password, app_metadata: { must_change_password: true } } : {}),
     email_confirm: true,
     user_metadata: {
       display_name: input.display_name
@@ -440,7 +448,7 @@ async function updateAuthUser(admin: SupabaseClient, userId: string, input: Staf
   return { userId: data.user?.id, error: error?.message };
 }
 
-async function getStaffProfileById(admin: SupabaseClient, id: string) {
+export async function getStaffProfileById(admin: SupabaseClient, id: string) {
   const { data: profile } = await admin.from("staff_profiles").select("id,email,display_name,assigned_subjects").eq("id", id).maybeSingle<StaffProfileRow>();
   if (!profile) return null;
 

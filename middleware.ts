@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 const accessTokenCookie = "caerleon-supabase-access-token";
 const refreshTokenCookie = "caerleon-supabase-refresh-token";
 
-const publicPathPrefixes = ["/login", "/auth/callback", "/reset-password", "/api/auth"];
+const publicPathPrefixes = ["/login", "/auth/callback", "/reset-password", "/change-password", "/api/auth"];
 const publicExactPaths = ["/api/healthcheck"];
 const publicFilePattern = /\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js|map|txt|xml)$/i;
 
@@ -15,14 +15,15 @@ export async function middleware(request: NextRequest) {
   const accessToken = request.cookies.get(accessTokenCookie)?.value;
   const refreshToken = request.cookies.get(refreshTokenCookie)?.value;
 
-  if (accessToken && (await hasAuthenticatedSupabaseUser(accessToken))) {
-    return NextResponse.next();
-  }
+  const user = accessToken ? await authenticatedSupabaseUser(accessToken) : null;
+  if (user) return passwordGate(request, user);
 
   if (refreshToken) {
     const refreshedSession = await refreshSupabaseSession(refreshToken);
     if (refreshedSession?.access_token) {
-      const response = NextResponse.next();
+      const refreshedUser = await authenticatedSupabaseUser(refreshedSession.access_token);
+      if (!refreshedUser) return NextResponse.redirect(new URL("/login", request.url));
+      const response = passwordGate(request, refreshedUser);
       setSessionCookies(response, refreshedSession);
       return response;
     }
@@ -37,11 +38,19 @@ export async function middleware(request: NextRequest) {
   return response;
 }
 
-async function hasAuthenticatedSupabaseUser(accessToken: string) {
+function passwordGate(request: NextRequest, user: { app_metadata?: { must_change_password?: boolean } }) {
+  if (user.app_metadata?.must_change_password !== true) return NextResponse.next();
+  if (request.nextUrl.pathname.startsWith("/api/")) {
+    return NextResponse.json({ error: "Choose your own password before continuing." }, { status: 403 });
+  }
+  return NextResponse.redirect(new URL("/change-password", request.url));
+}
+
+async function authenticatedSupabaseUser(accessToken: string): Promise<{ app_metadata?: { must_change_password?: boolean } } | null> {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
-  if (!supabaseUrl || !supabaseAnonKey) return false;
+  if (!supabaseUrl || !supabaseAnonKey) return null;
 
   try {
     const response = await fetch(`${supabaseUrl}/auth/v1/user`, {
@@ -51,9 +60,9 @@ async function hasAuthenticatedSupabaseUser(accessToken: string) {
       }
     });
 
-    return response.ok;
+    return response.ok ? await response.json() : null;
   } catch {
-    return false;
+    return null;
   }
 }
 

@@ -53,6 +53,11 @@ export default function UserManagementPage() {
     assignedSubjects: [],
     active: true
   });
+  const [passwordTarget, setPasswordTarget] = useState<ManagedUser | null>(null);
+  const [resetPasswordValue, setResetPasswordValue] = useState("");
+  const [resetPasswordConfirm, setResetPasswordConfirm] = useState("");
+  const [passwordSaving, setPasswordSaving] = useState(false);
+  const [passwordMessage, setPasswordMessage] = useState("");
   const [temporaryPassword, setTemporaryPassword] = useState("");
   const [selectedSchoolId, setSelectedSchoolId] = useState(isDemoMode ? (currentUser?.schoolId ?? "school_caerleon") : "");
   const [saving, setSaving] = useState(false);
@@ -268,6 +273,28 @@ export default function UserManagementPage() {
     setDraft({ name: "", email: "", role: "viewer", schoolId: currentUser?.schoolId ?? (isDemoMode ? "school_caerleon" : ""), assignedSubjects: [], active: true });
     setTemporaryPassword("");
     await loadLiveData();
+  }
+
+  async function resetStaffPassword(event: React.FormEvent) {
+    event.preventDefault();
+    if (!passwordTarget) return;
+    if (resetPasswordValue !== resetPasswordConfirm) { setPasswordMessage("The passwords do not match."); return; }
+    setPasswordSaving(true);
+    setPasswordMessage("");
+    try {
+      const token = await getAccessToken();
+      if (!token) { setPasswordMessage("You must be signed in."); return; }
+      const response = await fetch("/api/admin/users/reset-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ id: passwordTarget.id, password: resetPasswordValue })
+      });
+      const result = await response.json();
+      if (!response.ok) { setPasswordMessage(result.error ?? "Could not reset password."); return; }
+      setRowMessage((current) => ({ ...current, [passwordTarget.id]: "Temporary password set. A new password is required at next sign-in." }));
+      setPasswordTarget(null); setResetPasswordValue(""); setResetPasswordConfirm("");
+    } catch { setPasswordMessage("Could not connect. Please try again."); }
+    finally { setPasswordSaving(false); }
   }
 
   async function saveLiveUser(user: ManagedUser) {
@@ -720,6 +747,9 @@ export default function UserManagementPage() {
                             <button className="focus-ring btn btn-secondary px-3 py-2 text-xs" type="button" disabled={lockedPlatformAdmin || savingUserId === user.id} onClick={() => saveLiveUser(user)}>
                               {savingUserId === user.id ? "Saving..." : "Save"}
                             </button>
+                            <button className="focus-ring btn btn-muted px-3 py-2 text-xs" type="button" disabled={user.id === currentUser?.id || lockedPlatformAdmin} onClick={() => { setPasswordTarget(user); setResetPasswordValue(""); setResetPasswordConfirm(""); setPasswordMessage(""); }}>
+                              Reset password
+                            </button>
                             {rowMessage[user.id] ? <span className="basis-full text-xs font-semibold text-gray-600">{rowMessage[user.id]}</span> : null}
                           </div>
                         </td>
@@ -833,6 +863,22 @@ export default function UserManagementPage() {
             </table>
           </div>
         </section>
+      ) : null}
+
+      {passwordTarget ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/40 p-4" role="dialog" aria-modal="true" aria-labelledby="password-reset-title">
+          <form onSubmit={resetStaffPassword} className="w-full max-w-lg space-y-4 rounded-lg bg-white p-6 shadow-xl">
+            <h2 id="password-reset-title" className="text-xl font-bold">Reset password for {passwordTarget.display_name}</h2>
+            <p className="text-sm text-gray-600">{passwordTarget.email}. Share this temporary password with the staff member securely. They must choose their own password when they next sign in.</p>
+            <label className="block font-semibold">Temporary password<input required type="password" minLength={8} maxLength={128} autoComplete="new-password" value={resetPasswordValue} onChange={(e) => setResetPasswordValue(e.target.value)} className="focus-ring mt-1 block w-full rounded-md border p-3" /></label>
+            <label className="block font-semibold">Confirm temporary password<input required type="password" minLength={8} maxLength={128} autoComplete="new-password" value={resetPasswordConfirm} onChange={(e) => setResetPasswordConfirm(e.target.value)} className="focus-ring mt-1 block w-full rounded-md border p-3" /></label>
+            {passwordMessage && <p role="alert" className="text-sm font-semibold text-red-700">{passwordMessage}</p>}
+            <div className="flex gap-3">
+              <button type="submit" disabled={passwordSaving} className="focus-ring btn btn-primary">{passwordSaving ? "Saving..." : "Set temporary password"}</button>
+              <button type="button" disabled={passwordSaving} className="focus-ring btn btn-muted" onClick={() => { setPasswordTarget(null); setResetPasswordValue(""); setResetPasswordConfirm(""); }}>Cancel</button>
+            </div>
+          </form>
+        </div>
       ) : null}
 
       {subjectModalUser ? (

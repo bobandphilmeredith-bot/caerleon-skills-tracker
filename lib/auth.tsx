@@ -24,6 +24,7 @@ type AuthContextValue = {
   isDemoMode: boolean;
   isSupabaseConfigured: boolean;
   authLoading: boolean;
+  mustChangePassword: boolean;
   accessDeniedMessage: string;
   previewRole: UserRole | null;
   isRolePreview: boolean;
@@ -119,6 +120,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [users, setUsers] = useState<AppUser[]>(defaultUsers);
   const [currentUserId, setCurrentUserId] = useState(defaultUsers[1].id);
+  const [mustChangePassword, setMustChangePassword] = useState(false);
   const [liveUser, setLiveUser] = useState<AppUser | null>(null);
   const [authLoading, setAuthLoading] = useState(!isDemoLoginEnabled && isSupabaseConfigured);
   const [accessDeniedMessage, setAccessDeniedMessage] = useState("");
@@ -231,7 +233,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      await loadStaffProfile(data.user.id);
+      const required = data.user.app_metadata?.must_change_password === true;
+      setMustChangePassword(required);
+      if (required) setLiveUser(null);
+      else await loadStaffProfile(data.user.id);
 
       if (mounted) setAuthLoading(false);
     }
@@ -253,13 +258,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const { data: listener } = client.auth.onAuthStateChange((_event, session) => {
       if (!session?.user) {
+        setMustChangePassword(false);
         setLiveUser(null);
         setAccessDeniedMessage("");
         setAuthLoading(false);
         return;
       }
 
+      const required = session.user.app_metadata?.must_change_password === true;
+      setMustChangePassword(required);
       void syncSecureAppSession(session);
+      if (required) {
+        setLiveUser(null);
+        setAuthLoading(false);
+        return;
+      }
       setAuthLoading(true);
       loadStaffProfile(session.user.id).finally(() => {
         if (mounted) setAuthLoading(false);
@@ -292,6 +305,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isDemoMode: isDemoLoginEnabled,
       isSupabaseConfigured,
       authLoading,
+      mustChangePassword,
       accessDeniedMessage,
       previewRole: activePreviewRole,
       isRolePreview: Boolean(activePreviewRole),
@@ -392,7 +406,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       canAccessRole: (roles) => !!currentUser && roles.includes(currentUser.role)
     }),
-    [accessDeniedMessage, authLoading, canEditMappings, canManagePlatform, canManageSchool, canManageUsers, currentUser, users]
+    [mustChangePassword, accessDeniedMessage, authLoading, canEditMappings, canManagePlatform, canManageSchool, canManageUsers, currentUser, users]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
